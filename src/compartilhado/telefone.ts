@@ -28,14 +28,19 @@ export function telefoneEmE164(texto: string): boolean {
 
 /** Só para celular +55 sai SMS: fixo, número de outro país e DDD que não existe não recebem o código. */
 export function celularBrasileiro(e164: string): boolean {
-  const ddd = CELULAR_BRASILEIRO.exec(e164)?.[1];
+  const ddd = dddDoCelular(e164);
   return ddd !== undefined && DDDS.has(ddd);
 }
 
 /** Tem o formato de celular +55, mas o DDD não existe: engano de digitação, não outro tipo de número. */
 export function dddInexistente(e164: string): boolean {
-  const ddd = CELULAR_BRASILEIRO.exec(e164)?.[1];
+  const ddd = dddDoCelular(e164);
   return ddd !== undefined && !DDDS.has(ddd);
+}
+
+/** O DDD, se o número tem formato de celular +55 (exista o DDD ou não). */
+function dddDoCelular(e164: string): string | undefined {
+  return CELULAR_BRASILEIRO.exec(e164)?.[1];
 }
 
 /**
