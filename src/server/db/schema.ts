@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  date,
   index,
   integer,
   pgTable,
@@ -45,19 +46,34 @@ export const aceites = pgTable(
 );
 
 /**
- * Prova de que a pessoa pediu o código, exigida pela Twilio. Não é consentimento da LGPD.
+ * Prova de que a pessoa pediu o código, exigida pela Twilio. Não é consentimento da LGPD. Também é o
+ * que os limites de SMS contam (#8): só entra a que passou deles, e conta mesmo se o envio falhar.
  * Sem FK: existe antes da conta. A eliminação por prazo é da #24.
  */
-export const pedidosDeCodigo = pgTable(
-  'pedidos_de_codigo',
+export const solicitacoesDeCodigo = pgTable(
+  'solicitacoes_de_codigo',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     telefone: text('telefone').notNull(),
-    pedidoEm: instante('pedido_em').notNull(),
+    solicitadaEm: instante('solicitada_em').notNull(),
     avisoVersao: text('aviso_versao').notNull(),
   },
-  (t) => [index('pedidos_de_codigo_telefone_pedido_em').on(t.telefone, t.pedidoEm)],
+  (t) => [
+    index('solicitacoes_de_codigo_telefone_solicitada_em').on(t.telefone, t.solicitadaEm),
+    // Para o teto global do dia (#8), que conta as solicitações de todos os números.
+    index('solicitacoes_de_codigo_solicitada_em').on(t.solicitadaEm),
+  ],
 );
+
+/**
+ * Dias em que o teto global de SMS foi atingido, para avisar o fundador (#8). O painel (#22) mostra
+ * depois; a caixa de avisos (#12) também pode ler daqui. Sem dado pessoal.
+ */
+export const tetosDeSms = pgTable('tetos_de_sms', {
+  /** Dia do calendário de São Paulo. */
+  dia: date('dia', { mode: 'string' }).primaryKey(),
+  atingidoEm: instante('atingido_em').notNull(),
+});
 
 /** Janela do código de um telefone e tentativas gastas nela. Some quando o código é aprovado; a vencida, na #24. */
 export const verificacoesEmCurso = pgTable('verificacoes_em_curso', {

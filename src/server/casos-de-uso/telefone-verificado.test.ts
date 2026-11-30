@@ -196,7 +196,7 @@ describe('fornecedor fora do ar', () => {
   });
 });
 
-describe('validação do pedido', () => {
+describe('validação da solicitação', () => {
   it.each(['21999999999', '+0521900000001', '+55 21 90000-0001', '+55', '', "+55219'; drop--"])(
     'recusa telefone fora do E.164 (%j) sem mandar SMS',
     async (telefone) => {
@@ -216,7 +216,7 @@ describe('validação do pedido', () => {
     expect(sms.enviados).toHaveLength(0);
   });
 
-  it('se o envio falha, avisa, e o pedido seguinte abre os 10 minutos inteiros', async () => {
+  it('se o envio falha, avisa, e a solicitação seguinte abre os 10 minutos inteiros', async () => {
     const { relogio, sms, pedirCodigo, conferir } = montarCenario(db);
     sms.foraDoAr = true;
     expect(await pedirCodigo()).toEqual({ ok: false, motivo: 'envio-falhou' });

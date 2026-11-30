@@ -72,8 +72,8 @@ describe('log de acesso (spec #2)', () => {
   });
 });
 
-describe('prova de pedido de código (Twilio)', () => {
-  it('cada pedido grava telefone, instante e versão do aviso, com ou sem conta', async () => {
+describe('prova da Solicitação de código (Twilio)', () => {
+  it('cada solicitação grava telefone, instante e versão do aviso, com ou sem conta', async () => {
     const { relogio, passaly, cadastrar, pedirCodigo } = montarCenario(db);
     const fundador = await cadastrar(TELEFONE_DO_FUNDADOR);
     await pedirCodigo(OUTRO_TELEFONE);
@@ -81,31 +81,31 @@ describe('prova de pedido de código (Twilio)', () => {
     await pedirCodigo(OUTRO_TELEFONE);
 
     expect(
-      await passaly.provasDePedido({ sessaoDoFundador: fundador, telefone: OUTRO_TELEFONE }),
+      await passaly.provasDeSolicitacao({ sessaoDoFundador: fundador, telefone: OUTRO_TELEFONE }),
     ).toEqual({
       ok: true,
       provas: [
         {
           telefone: OUTRO_TELEFONE,
-          pedidoEm: new Date('2026-12-01T10:00:00-03:00'),
+          solicitadaEm: new Date('2026-12-01T10:00:00-03:00'),
           avisoVersao: AVISO,
         },
         {
           telefone: OUTRO_TELEFONE,
-          pedidoEm: new Date('2026-12-01T10:01:00-03:00'),
+          solicitadaEm: new Date('2026-12-01T10:01:00-03:00'),
           avisoVersao: AVISO,
         },
       ],
     });
   });
 
-  it('pedido recusado não vira prova', async () => {
+  it('solicitação recusada não vira prova', async () => {
     const { passaly, cadastrar } = montarCenario(db);
     const fundador = await cadastrar(TELEFONE_DO_FUNDADOR);
     await passaly.solicitarCodigo({ telefone: TELEFONE, avisoVersao: 'outra' });
 
     expect(
-      await passaly.provasDePedido({ sessaoDoFundador: fundador, telefone: TELEFONE }),
+      await passaly.provasDeSolicitacao({ sessaoDoFundador: fundador, telefone: TELEFONE }),
     ).toEqual({ ok: true, provas: [] });
   });
 
@@ -113,8 +113,8 @@ describe('prova de pedido de código (Twilio)', () => {
     const { passaly, cadastrar } = montarCenario(db);
     const usuario = await cadastrar();
 
-    expect(await passaly.provasDePedido({ sessaoDoFundador: usuario, telefone: TELEFONE })).toEqual(
-      { ok: false, motivo: 'sem-permissao' },
-    );
+    expect(
+      await passaly.provasDeSolicitacao({ sessaoDoFundador: usuario, telefone: TELEFONE }),
+    ).toEqual({ ok: false, motivo: 'sem-permissao' });
   });
 });

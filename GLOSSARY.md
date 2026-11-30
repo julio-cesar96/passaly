@@ -18,6 +18,16 @@ _Avoid_: Comprador, receptor
 Telefone cuja posse o usuário confirmou digitando o código recebido por SMS, no cadastro e no login em aparelho novo.
 _Avoid_: Telefone confirmado, conta verificada
 
+### SMS
+
+**Solicitação de código**:
+Registro de que alguém pediu um código por SMS para um telefone, com o instante e a versão do aviso mostrado na tela. É a prova que o fornecedor de SMS exige.
+_Avoid_: Pedido de código (Pedido é o "quero" num Post)
+
+**Teto de SMS**:
+Máximo diário de SMS de código que o Passaly manda, somando todos os números, acima do qual ninguém recebe código naquele dia.
+_Avoid_: Limite global, cota
+
 ### Oferta e combinação
 
 **Post**:

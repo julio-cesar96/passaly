@@ -1,4 +1,4 @@
-import { telefoneEmE164 } from '../compartilhado/telefone.js';
+import { celularBrasileiro } from '../compartilhado/telefone.js';
 
 const URL_LOCAL = 'postgres://passaly:passaly@localhost:5432/passaly';
 
@@ -12,8 +12,11 @@ export function lerConfig() {
 
   const telefoneDoFundador = process.env.FUNDADOR_TELEFONE || undefined;
   // A mensagem não repete o valor: telefone nunca vai para log.
-  if (telefoneDoFundador && !telefoneEmE164(telefoneDoFundador)) {
-    throw new Error('FUNDADOR_TELEFONE precisa estar em E.164 (+55 seguido de DDD e número)');
+  // Só celular +55 recebe o código: com outro número, o fundador nunca entraria.
+  if (telefoneDoFundador && !celularBrasileiro(telefoneDoFundador)) {
+    throw new Error(
+      'FUNDADOR_TELEFONE precisa ser celular brasileiro em E.164 (+55, DDD e 9 dígitos)',
+    );
   }
   return { databaseUrl, porta: Number(process.env.PORT ?? 3000), producao, telefoneDoFundador };
 }

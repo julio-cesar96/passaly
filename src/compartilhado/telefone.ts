@@ -1,8 +1,46 @@
-/** E.164: "+", país sem zero à esquerda e até 15 dígitos no total. A recusa de não +55 é da #8. */
+/** E.164: "+", país sem zero à esquerda e até 15 dígitos no total. */
 const E164 = /^\+[1-9]\d{7,14}$/;
+
+/**
+ * Os 67 DDDs em uso no Brasil, conferidos em 2026-11-30 em
+ * https://www.ddi-ddd.com.br/Codigos-Telefone-Brasil/ (que cita a Anatel). DDD novo entra aqui.
+ */
+const DDDS = new Set(
+  [
+    '11 12 13 14 15 16 17 18 19',
+    '21 22 24 27 28',
+    '31 32 33 34 35 37 38',
+    '41 42 43 44 45 46 47 48 49',
+    '51 53 54 55',
+    '61 62 63 64 65 66 67 68 69',
+    '71 73 74 75 77 79',
+    '81 82 83 84 85 86 87 88 89',
+    '91 92 93 94 95 96 97 98 99',
+  ].flatMap((linha) => linha.split(' ')),
+);
+
+/** Celular do Brasil em E.164: +55, DDD e 9 dígitos começando por 9. Fixo tem 8 e fica de fora. */
+const CELULAR_BRASILEIRO = /^\+55(\d{2})9\d{8}$/;
 
 export function telefoneEmE164(texto: string): boolean {
   return E164.test(texto);
+}
+
+/** Só para celular +55 sai SMS: fixo, número de outro país e DDD que não existe não recebem o código. */
+export function celularBrasileiro(e164: string): boolean {
+  const ddd = dddDoCelular(e164);
+  return ddd !== undefined && DDDS.has(ddd);
+}
+
+/** Tem o formato de celular +55, mas o DDD não existe: engano de digitação, não outro tipo de número. */
+export function dddInexistente(e164: string): boolean {
+  const ddd = dddDoCelular(e164);
+  return ddd !== undefined && !DDDS.has(ddd);
+}
+
+/** O DDD, se o número tem formato de celular +55 (exista o DDD ou não). */
+function dddDoCelular(e164: string): string | undefined {
+  return CELULAR_BRASILEIRO.exec(e164)?.[1];
 }
 
 /**
