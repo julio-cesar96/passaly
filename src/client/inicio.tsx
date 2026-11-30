@@ -11,6 +11,20 @@ const formatoDataHora = new Intl.DateTimeFormat('pt-BR', {
   timeZone: 'America/Sao_Paulo',
 });
 
+function textoDoTeto({
+  ultimoAtingidoEm,
+  envioPausado,
+}: {
+  ultimoAtingidoEm: string | null;
+  envioPausado: boolean;
+}): string {
+  if (!ultimoAtingidoEm) return 'nunca atingido.';
+  const quando = formatoDataHora.format(new Date(ultimoAtingidoEm));
+  return envioPausado
+    ? `atingido hoje, ${quando}. Ninguém recebe código até a meia-noite.`
+    : `envio normal. Atingido pela última vez em ${quando}.`;
+}
+
 /** Provisória: a lista de Posts e a landing vêm em outros tickets. */
 export function Inicio() {
   const queryClient = useQueryClient();
@@ -23,11 +37,23 @@ export function Inicio() {
       return resposta.json();
     },
   });
+  const ehFundador = sessao.estado === 'sessao' && sessao.conta.papel === 'fundador';
+  // Até o painel do fundador (#22): uma linha aqui avisa que o teto de SMS foi atingido (#8).
+  const teto = useQuery({
+    queryKey: ['teto-de-sms'],
+    enabled: ehFundador,
+    queryFn: async () => {
+      const resposta = await api.fundador['teto-de-sms'].$get();
+      if (!resposta.ok) throw new Error('Não foi possível consultar o teto de SMS');
+      return resposta.json();
+    },
+  });
   const saida = useMutation({
     mutationFn: sair,
     onSuccess: async () => {
       await queryClient.fetchQuery({ ...consultaDaSessao, staleTime: 0 });
       queryClient.removeQueries({ queryKey: ['tique'] });
+      queryClient.removeQueries({ queryKey: ['teto-de-sms'] });
     },
   });
 
@@ -49,6 +75,16 @@ export function Inicio() {
               ? formatoDataHora.format(new Date(tique.data.ultimaExecucao))
               : 'ainda não rodou'}
       </p>
+      {ehFundador && (
+        <p>
+          Teto de SMS:{' '}
+          {teto.isPending
+            ? 'carregando…'
+            : teto.isError
+              ? 'não foi possível consultar. Recarregue a página.'
+              : textoDoTeto(teto.data)}
+        </p>
+      )}
       <AvisoDeErro>{saida.isError && SEM_CONEXAO}</AvisoDeErro>
       <Button
         variant="outline"

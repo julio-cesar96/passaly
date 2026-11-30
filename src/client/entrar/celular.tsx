@@ -20,19 +20,21 @@ export function Celular({
 }) {
   const [erros, setErros] = useState<{ telefone?: string }>({});
   const [erroGeral, setErroGeral] = useState(aviso);
-  const pedido = useMutation({ mutationFn: pedirCodigo });
+  const solicitacao = useMutation({ mutationFn: pedirCodigo });
 
   function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (pedido.isPending) return;
+    if (solicitacao.isPending) return;
     setErroGeral(null);
     const telefone = paraE164(String(new FormData(evento.currentTarget).get('telefone') ?? ''));
     if (!telefone) return setErros({ telefone: TELEFONE_INVALIDO });
-    pedido.mutate(telefone, {
+    solicitacao.mutate(telefone, {
       onSuccess: (resultado) => {
         if (resultado.ok) return aoPedir(telefone);
         const texto = textoDaRecusa(resultado);
-        if (resultado.motivo === 'telefone-invalido') setErros({ telefone: texto });
+        const erroDoTelefone =
+          resultado.motivo === 'telefone-invalido' || resultado.motivo === 'so-celular-brasileiro';
+        if (erroDoTelefone) setErros({ telefone: texto });
         else setErroGeral(texto);
       },
       onError: () => setErroGeral(SEM_CONEXAO),
@@ -50,7 +52,7 @@ export function Celular({
           <FieldError role="alert" />
         </Field>
         <p>{AVISO_DO_SMS.texto}</p>
-        <Button type="submit" disabled={pedido.isPending} focusableWhenDisabled>
+        <Button type="submit" disabled={solicitacao.isPending} focusableWhenDisabled>
           Receber código
         </Button>
       </Form>

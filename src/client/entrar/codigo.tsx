@@ -61,7 +61,7 @@ export function Codigo({
         if (resultado.ok) {
           telefonePendente.gravar(telefone);
           setCodigo('');
-          setReenviado('Pedido feito. O SMS deve chegar em instantes.');
+          setReenviado('Código solicitado. O SMS deve chegar em instantes.');
         } else setErroGeral(textoDaRecusa(resultado));
       },
       onError: () => setErroGeral(SEM_CONEXAO),

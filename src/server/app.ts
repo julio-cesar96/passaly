@@ -57,6 +57,17 @@ export function criarApi(passaly: Passaly, { producao, lerOrigem }: Opcoes) {
       const { ultimaExecucao } = await passaly.estadoDoTique();
       return c.json({ ultimaExecucao: ultimaExecucao?.toISOString() ?? null }, 200);
     })
+    .get('/fundador/teto-de-sms', async (c) => {
+      const token = cookies.ler(c, 'sessao');
+      if (!token || !(await sessaoAtual(c))) return c.json({ erro: 'Entre para continuar' }, 401);
+      const teto = await passaly.tetoDeSms({ sessaoDoFundador: token });
+      if (!teto.ok) return c.json({ erro: 'Só o fundador vê' }, 403);
+      const { ultimoAtingidoEm, envioPausado } = teto;
+      return c.json(
+        { ultimoAtingidoEm: ultimoAtingidoEm?.toISOString() ?? null, envioPausado },
+        200,
+      );
+    })
     .post(
       '/codigo',
       validator('json', (corpo) => {

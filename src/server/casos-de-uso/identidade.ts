@@ -1,14 +1,16 @@
-import { and, eq, gt, gte, lt, lte, sql } from 'drizzle-orm';
-import { telefoneEmE164 } from '../../compartilhado/telefone.js';
+import { and, count, desc, eq, gt, gte, lt, lte, sql } from 'drizzle-orm';
+import { LIMITES_DO_SMS } from '../../compartilhado/limites-do-sms.js';
+import { celularBrasileiro, dddInexistente, telefoneEmE164 } from '../../compartilhado/telefone.js';
 import { AVISO_DO_SMS } from '../../compartilhado/textos.js';
 import type { Db } from '../db/cliente.js';
 import {
   aceites,
   acessos,
   contas,
-  pedidosDeCodigo,
   sessoes,
+  solicitacoesDeCodigo,
   telefonesVerificados,
+  tetosDeSms,
   verificacoesEmCurso,
 } from '../db/schema.js';
 import { log } from '../log.js';
@@ -24,10 +26,19 @@ import type { Dependencias } from './passaly.js';
 /** De onde veio a ação, para o log de acesso. Quem chama não tira isto de cabeçalho do cliente. */
 export type Origem = { ip: string; porta: number };
 
-export type ResultadoDoPedido =
+export type ResultadoDaSolicitacao =
   | { ok: true }
-  | { ok: false; motivo: 'telefone-invalido' | 'aviso-desatualizado' | 'envio-falhou' }
-  | { ok: false; motivo: 'aguarde'; minutos: number };
+  | {
+      ok: false;
+      motivo:
+        | 'telefone-invalido'
+        | 'so-celular-brasileiro'
+        | 'aviso-desatualizado'
+        | 'envio-falhou'
+        | 'limite-do-dia'
+        | 'envio-pausado';
+    }
+  | { ok: false; motivo: 'aguarde' | 'limite-da-hora'; minutos: number };
 
 export type SessaoAberta = { token: string; expiraEm: Date };
 
@@ -53,17 +64,22 @@ export type Conta = {
 export type Sessao = { conta: Conta; renovadaAte: Date | null };
 
 export type Acesso = { tipo: 'cadastro' | 'login'; ip: string; porta: number; em: Date };
-export type Prova = { telefone: string; pedidoEm: Date; avisoVersao: string };
+export type Prova = { telefone: string; solicitadaEm: Date; avisoVersao: string };
 export type SemPermissao = { ok: false; motivo: 'sem-permissao' };
 
 const MINUTO = 60_000;
 /** Igual à Twilio Verify, e contado do primeiro envio: reenvio manda o mesmo código. */
 const VALIDADE_DO_CODIGO = 10 * MINUTO;
 const MAXIMO_DE_TENTATIVAS = 5;
+/** Chave da trava consultiva que serializa a contagem de envios. Qualquer número fixo serve. */
+const TRAVA_DOS_ENVIOS = 8;
 const CODIGO = /^\d{6}$/;
 const PRAZO_DO_CADASTRO = 30 * MINUTO;
 const DIA = 24 * 60 * MINUTO;
 const PRAZO_DA_SESSAO = 180 * DIA;
+const HORA = 60 * MINUTO;
+/** Teto global do dia: protege o único custo variável contra bombeamento de SMS (spec #2). */
+const TETO_DE_SMS_POR_DIA = 30;
 
 type NovaSessao = {
   contaId: string;
@@ -71,6 +87,15 @@ type NovaSessao = {
   origem: Origem;
   sessaoAnterior?: string | undefined;
 };
+
+/** Dia do calendário de São Paulo em que cai `agora`: os limites diários zeram à meia-noite de lá. */
+function diaEmSaoPaulo(agora: Date) {
+  return sql`(${agora.toISOString()}::timestamptz at time zone 'America/Sao_Paulo')::date`;
+}
+
+function inicioDoDia(agora: Date) {
+  return sql`(${diaEmSaoPaulo(agora)}::timestamp at time zone 'America/Sao_Paulo')`;
+}
 
 function inicioMaisAntigoValido(agora: Date): Date {
   return new Date(agora.getTime() - VALIDADE_DO_CODIGO);
@@ -130,6 +155,58 @@ export function criarIdentidade({ db, relogio, verificador, telefoneDoFundador }
       .update(verificacoesEmCurso)
       .set({ tentativas: sql`greatest(${verificacoesEmCurso.tentativas} - 1, 0)` })
       .where(eq(verificacoesEmCurso.telefone, telefone));
+  }
+
+  /**
+   * Aplica os limites de envio e, se couber, grava a Solicitação de código, que é a prova e também o que se conta.
+   * Numa transação com trava: solicitações em paralelo não furam o limite.
+   */
+  async function reservarEnvio(
+    telefone: string,
+    avisoVersao: string,
+    agora: Date,
+  ): Promise<ResultadoDaSolicitacao> {
+    return db.transaction(async (tx): Promise<ResultadoDaSolicitacao> => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${TRAVA_DOS_ENVIOS})`);
+      const doTelefone = eq(solicitacoesDeCodigo.telefone, telefone);
+      const [noDia] = await tx
+        .select({
+          todos: count(),
+          doTelefone: sql<number>`count(*) filter (where ${doTelefone})`.mapWith(Number),
+        })
+        .from(solicitacoesDeCodigo)
+        .where(gte(solicitacoesDeCodigo.solicitadaEm, inicioDoDia(agora)));
+      const enviadosNoDia = noDia?.todos ?? 0;
+      if (enviadosNoDia >= TETO_DE_SMS_POR_DIA) return { ok: false, motivo: 'envio-pausado' };
+      if ((noDia?.doTelefone ?? 0) >= LIMITES_DO_SMS.porDia) {
+        return { ok: false, motivo: 'limite-do-dia' };
+      }
+
+      const naHora = await tx
+        .select({ solicitadaEm: solicitacoesDeCodigo.solicitadaEm })
+        .from(solicitacoesDeCodigo)
+        .where(
+          and(doTelefone, gt(solicitacoesDeCodigo.solicitadaEm, new Date(agora.getTime() - HORA))),
+        )
+        .orderBy(solicitacoesDeCodigo.solicitadaEm);
+      // A mais antiga das que lotam a janela: quando ela fizer 1 h, abre vaga.
+      const lotaAJanela = naHora[naHora.length - LIMITES_DO_SMS.porHora];
+      if (lotaAJanela) {
+        const espera = lotaAJanela.solicitadaEm.getTime() + HORA - agora.getTime();
+        return { ok: false, motivo: 'limite-da-hora', minutos: Math.ceil(espera / MINUTO) };
+      }
+
+      // A prova é gravada antes do envio: nenhum SMS sai sem solicitação registrada.
+      await tx.insert(solicitacoesDeCodigo).values({ telefone, solicitadaEm: agora, avisoVersao });
+      // `>=` e não `===`: se o teto baixar no meio do dia, o aviso ainda é gravado.
+      if (enviadosNoDia + 1 >= TETO_DE_SMS_POR_DIA) {
+        await tx
+          .insert(tetosDeSms)
+          .values({ dia: diaEmSaoPaulo(agora), atingidoEm: agora })
+          .onConflictDoNothing();
+      }
+      return { ok: true };
+    });
   }
 
   /** Abre a sessão e grava o acesso juntos: não há sessão sem log de acesso. */
@@ -195,8 +272,10 @@ export function criarIdentidade({ db, relogio, verificador, telefoneDoFundador }
     }: {
       telefone: string;
       avisoVersao: string;
-    }): Promise<ResultadoDoPedido> {
-      if (!telefoneEmE164(telefone)) return { ok: false, motivo: 'telefone-invalido' };
+    }): Promise<ResultadoDaSolicitacao> {
+      const invalido = !telefoneEmE164(telefone) || dddInexistente(telefone);
+      if (invalido) return { ok: false, motivo: 'telefone-invalido' };
+      if (!celularBrasileiro(telefone)) return { ok: false, motivo: 'so-celular-brasileiro' };
       if (avisoVersao !== AVISO_DO_SMS.versao) return { ok: false, motivo: 'aviso-desatualizado' };
 
       const agora = relogio.agora();
@@ -205,8 +284,8 @@ export function criarIdentidade({ db, relogio, verificador, telefoneDoFundador }
         return { ok: false, motivo: 'aguarde', minutos: Math.ceil(espera / MINUTO) };
       }
 
-      // A prova é gravada antes do envio: nenhum SMS sai sem pedido registrado.
-      await db.insert(pedidosDeCodigo).values({ telefone, pedidoEm: agora, avisoVersao });
+      const reserva = await reservarEnvio(telefone, avisoVersao, agora);
+      if (!reserva.ok) return reserva;
       try {
         await verificador.enviarCodigo(telefone);
       } catch (erro) {
@@ -359,8 +438,30 @@ export function criarIdentidade({ db, relogio, verificador, telefoneDoFundador }
       return { ok: true, acessos: lista };
     },
 
-    /** Pedidos de código de um telefone, para o fundador mostrar a prova à Twilio. Sem rota HTTP por ora. */
-    async provasDePedido({
+    /** Se o teto global de SMS parou o envio hoje, e quando ele foi atingido pela última vez. */
+    async tetoDeSms({
+      sessaoDoFundador,
+    }: {
+      sessaoDoFundador: string;
+    }): Promise<{ ok: true; ultimoAtingidoEm: Date | null; envioPausado: boolean } | SemPermissao> {
+      if (!(await ehFundador(sessaoDoFundador))) return { ok: false, motivo: 'sem-permissao' };
+      const [ultimo] = await db
+        .select({
+          atingidoEm: tetosDeSms.atingidoEm,
+          hoje: sql<boolean>`${tetosDeSms.dia} = ${diaEmSaoPaulo(relogio.agora())}`,
+        })
+        .from(tetosDeSms)
+        .orderBy(desc(tetosDeSms.dia))
+        .limit(1);
+      return {
+        ok: true,
+        ultimoAtingidoEm: ultimo?.atingidoEm ?? null,
+        envioPausado: ultimo?.hoje ?? false,
+      };
+    },
+
+    /** Solicitações de código de um telefone, para o fundador mostrar a prova à Twilio. Sem rota HTTP por ora. */
+    async provasDeSolicitacao({
       sessaoDoFundador,
       telefone,
     }: {
@@ -370,13 +471,13 @@ export function criarIdentidade({ db, relogio, verificador, telefoneDoFundador }
       if (!(await ehFundador(sessaoDoFundador))) return { ok: false, motivo: 'sem-permissao' };
       const provas = await db
         .select({
-          telefone: pedidosDeCodigo.telefone,
-          pedidoEm: pedidosDeCodigo.pedidoEm,
-          avisoVersao: pedidosDeCodigo.avisoVersao,
+          telefone: solicitacoesDeCodigo.telefone,
+          solicitadaEm: solicitacoesDeCodigo.solicitadaEm,
+          avisoVersao: solicitacoesDeCodigo.avisoVersao,
         })
-        .from(pedidosDeCodigo)
-        .where(eq(pedidosDeCodigo.telefone, telefone))
-        .orderBy(pedidosDeCodigo.pedidoEm);
+        .from(solicitacoesDeCodigo)
+        .where(eq(solicitacoesDeCodigo.telefone, telefone))
+        .orderBy(solicitacoesDeCodigo.solicitadaEm);
       return { ok: true, provas };
     },
   };

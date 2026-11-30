@@ -15,6 +15,20 @@
       "when": 1795551657643,
       "tag": "0001_cadastro_e_sessao",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796043754408,
+      "tag": "0002_limites_de_sms",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796045294524,
+      "tag": "0003_solicitacoes_de_codigo",
+      "breakpoints": true
     }
   ]
 }
