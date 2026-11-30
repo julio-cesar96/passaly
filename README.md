@@ -21,7 +21,7 @@ Os scripts de desenvolvimento e o `db:migrate` leem o `.env`, se existir. Sem el
 | Variável | Para quê |
 | --- | --- |
 | `DATABASE_URL` | Outro banco |
-| `FUNDADOR_TELEFONE` | Celular da conta com papel de fundador, em E.164. Só no `.env` local, nunca em commit |
+| `FUNDADOR_TELEFONE` | Celular da conta com papel de fundador, em E.164 (+55, DDD em uso e 9 dígitos; outro número impede o servidor de subir). Só no `.env` local, nunca em commit |
 
 ## Comandos
 
